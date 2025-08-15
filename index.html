@@ -1,0 +1,1422 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Simulador 3D de Servidor Realista</title>
+  <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+  <style>
+    :root{
+      --bg:#0b0f17; --panel:#121826; --muted:#6b7280; --text:#e5e7eb; --accent:#38bdf8; --ok:#16a34a; --warn:#f59e0b; --err:#ef4444;
+      --text-secondary:#9ca3af;
+      --panel-glow:rgba(56, 189, 248, 0.1);
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html,body{margin:0;padding:0;min-height:100vh;background:var(--bg);color:var(--text);font-family:ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Arial, "Apple Color Emoji","Segoe UI Emoji";overflow-x:hidden;}
+    
+    /* Background */
+    .background {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -1;
+      background: radial-gradient(ellipse at 20% 30%, rgba(56, 189, 248, 0.15) 0%, transparent 50%),
+                  radial-gradient(ellipse at 80% 70%, rgba(167, 139, 250, 0.15) 0%, transparent 50%),
+                  radial-gradient(ellipse at 40% 80%, rgba(244, 114, 182, 0.15) 0%, transparent 50%);
+    }
+
+    /* New HUD Styles */
+    .hud-container {
+      padding: 0; display: flex; flex-direction: column;
+    }
+    .hud-header {
+      position: sticky; top: 0; z-index: 20; background: rgba(18, 24, 38, 0.9);
+      border-bottom: 1px solid #1f2937; padding: 12px 16px; display: flex;
+      align-items: center; justify-content: space-between; backdrop-filter: blur(12px);
+    }
+    .hud-title { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 0.5px; }
+    .status-indicator { display: flex; align-items: center; gap: 8px; }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+
+    .hud-grid {
+      display: grid; grid-template-columns: 1fr; gap: 16px; padding: 16px;
+      max-width: 1200px; margin: 0 auto; width: 100%;
+    }
+    @media (min-width: 768px) {
+      .hud-grid { grid-template-columns: 1fr 1fr; }
+    }
+    @media (min-width: 1200px) {
+      .hud-grid { grid-template-columns: 1fr 1fr 1fr; }
+    }
+
+    .card {
+      background: var(--panel); border: 1px solid #1f2937; border-radius: 16px;
+      box-shadow: 0 10px 30px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,0.1);
+      overflow: hidden; position: relative;
+    }
+    .card-glow {
+      position: absolute; inset: 0; border-radius: 16px;
+      background: linear-gradient(135deg, transparent, var(--panel-glow), transparent);
+      opacity: 0.5; pointer-events: none;
+    }
+    .card-title {
+      margin: 0; padding: 16px 20px; font-size: 14px; font-weight: 600;
+      border-bottom: 1px solid #1f2937; display: flex; align-items: center;
+      gap: 8px; background: rgba(255,255,255,0.02);
+    }
+    .content-box { padding: 16px 20px; }
+    .scrollable {
+      height: 300px; overflow-y: auto; padding: 0 20px;
+      scrollbar-width: thin; scrollbar-color: var(--muted) var(--panel);
+    }
+    .scrollable::-webkit-scrollbar { width: 8px; }
+    .scrollable::-webkit-scrollbar-track { background: var(--panel); }
+    .scrollable::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 4px; }
+
+    /* Interactive Elements */
+    .interactive-button {
+      background: linear-gradient(135deg, #1f2937, #111827); color: var(--text);
+      border: 1px solid #334155; border-radius: 8px; padding: 8px 12px;
+      font-size: 12px; cursor: pointer; transition: all 0.2s ease;
+    }
+    .interactive-button:hover {
+      background: linear-gradient(135deg, #334155, #1f2937);
+      border-color: var(--accent); box-shadow: 0 4px 16px rgba(56, 189, 248, 0.3);
+    }
+    .interactive-button.warn { border-color: var(--warn); }
+    .interactive-button.err { border-color: var(--err); }
+    .small-btn { padding: 4px 8px; font-size: 11px; }
+    .control-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    .button-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+
+    /* Pills and Status */
+    .pill {
+      background: rgba(255,255,255,0.05); border: 1px solid #334155; border-radius: 999px;
+      padding: 4px 10px; font-size: 11px; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .legend { display: flex; gap: 12px; align-items: center; font-size: 11px; opacity: 0.8; }
+    .legend-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .legend-dot.ok { background: var(--ok); }
+    .legend-dot.warn { background: var(--warn); }
+    .legend-dot.err { background: var(--err); }
+
+    /* Tables */
+    .server-table, .network-table {
+      width: 100%; border-collapse: collapse; font-size: 12px;
+    }
+    .server-table th, .network-table th, .server-table td, .network-table td {
+      padding: 8px 6px; text-align: left; border-bottom: 1px solid #1f2937;
+    }
+    .server-table th, .network-table th {
+      color: var(--text-secondary); font-weight: 600; position: sticky; top: 0;
+      background: var(--panel);
+    }
+
+    /* Tabs */
+    .tabs { display: flex; gap: 4px; }
+    .tab-btn {
+      background: none; border: none; color: var(--muted); padding: 8px 12px;
+      cursor: pointer; border-bottom: 2px solid transparent; font-size: 14px;
+    }
+    .tab-btn.active {
+      color: var(--accent); border-bottom-color: var(--accent);
+    }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+
+    /* Progress Bars */
+    .progress-bar, .progress-section .progress-bar {
+      height: 6px; background: #111827; border-radius: 3px; overflow: hidden;
+      border: 1px solid #1f2937;
+    }
+    .progress-fill, .progress-section .progress-fill {
+      height: 100%; background: var(--accent); transition: width 0.3s ease;
+    }
+    .progress-section { margin: 8px 0; }
+    .progress-section > div:first-child { font-size: 11px; margin-bottom: 4px; }
+
+    /* Forms and Inputs */
+    .toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+    .toggle input { display: none; }
+    .toggle-slider {
+      width: 34px; height: 18px; background: #111827; border: 1px solid #334155;
+      border-radius: 999px; position: relative; transition: 0.2s;
+    }
+    .toggle-slider::after {
+      content: ''; width: 14px; height: 14px; background: #0f172a;
+      border: 1px solid #334155; border-radius: 50%; position: absolute;
+      top: 1px; left: 1px; transition: 0.2s;
+    }
+    .toggle input:checked + .toggle-slider {
+      background: var(--accent); border-color: var(--accent);
+    }
+    .toggle input:checked + .toggle-slider::after {
+      left: calc(100% - 15px);
+    }
+
+    .script-editor {
+      width: 100%; height: 120px; background: #0b1020; border: 1px solid #1f2937;
+      border-radius: 8px; color: var(--text); padding: 8px 12px;
+      font-family: ui-monospace, monospace; font-size: 11px;
+    }
+
+    /* Scrollable Sections */
+    .scrollable-section, .fan-controls {
+      max-height: 120px; overflow-y: auto; border: 1px solid #1f2937;
+      border-radius: 8px; padding: 8px;
+    }
+
+    /* Mobile Responsive */
+    @media (max-width: 768px) {
+      .hud-grid { gap: 12px; padding: 12px; }
+      .card-title { padding: 12px 16px; }
+      .content-box { padding: 12px 16px; }
+      .scrollable { height: 250px; }
+      
+      /* Hide less important columns on mobile */
+      #srvTable th:nth-child(4), #srvTable td:nth-child(4),
+      #srvTable th:nth-child(5), #srvTable td:nth-child(5),
+      #srvTable th:nth-child(6), #srvTable td:nth-child(6) { display: none; }
+      #netTrafficTable th:nth-child(3), #netTrafficTable td:nth-child(3) { display: none; }
+    }
+
+    /* A-Frame Scene Container */
+    .scene-container {
+      position: relative;
+      width: 100%;
+      height: 400px;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid #1f2937;
+    }
+    
+    .scene-container a-scene {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Utility Classes */
+    .muted-text { color: var(--muted); text-align: center; padding: 20px; }
+    .stat-item { display: flex; justify-content: space-between; align-items: center; margin: 4px 0; font-size: 12px; }
+    .server-stats { margin: 12px 0; }
+
+    /* Scrollable panel content */
+    .scrollable-panel {
+      max-height: 400px;
+      overflow-y: auto;
+      padding-right: 8px;
+    }
+    .scrollable-panel::-webkit-scrollbar {
+      width: 6px;
+    }
+    .scrollable-panel::-webkit-scrollbar-track {
+      background: var(--panel);
+    }
+    .scrollable-panel::-webkit-scrollbar-thumb {
+      background: var(--muted);
+      border-radius: 3px;
+    }
+  </style>
+</head>
+<body>
+  <div class="background"></div>
+
+  <div class="hud-container" style="overflow-y: scroll;">
+    <div class="hud-header">
+      <h1 class="hud-title">SYSTEM INTERFACE</h1>
+      <div class="status-indicator">
+        <span class="status-dot active" id="simDot"></span>
+        <span class="status-text" id="simState">RUNNING</span>
+      </div>
+    </div>
+
+    <div class="hud-grid" >
+      <div class="card card-primary" data-card="1">
+        <div class="card-glow"></div>
+        <h3 class="card-title">
+          <span class="status-dot active" id="simDot"></span>
+          Simulación de Servidor • <span id="simState">RUNNING</span>
+        </h3>
+        <div class="content-box">
+          <div class="control-row">
+            <button class="interactive-button small-btn" id="btnPause">Pausar</button>
+            <button class="interactive-button small-btn" id="btnResume">Reanudar</button>
+            <button class="interactive-button small-btn" id="btnEnterAR">Entrar AR</button>
+            <button class="interactive-button small-btn" id="btnExitAR">Salir AR</button>
+            <button class="interactive-button small-btn warn" id="btnDegrade">Inyectar Falla</button>
+            <button class="interactive-button small-btn err" id="btnCrash">Forzar Crash</button>
+            <button class="interactive-button small-btn" id="btnHeal">Reparar Todo</button>
+          </div>
+          <div class="sim-info">
+            <span class="pill"><b>t:</b> <span id="simTime">0.0s</span></span>
+            <span class="pill">Velocidad: <span id="simSpeedLabel">1x</span></span>
+            <label class="toggle">
+              <input id="simSpeed" type="checkbox">
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <div class="legend">
+            <span><i class="legend-dot ok"></i>OK</span>
+            <span><i class="legend-dot warn"></i>WARN</span>
+            <span><i class="legend-dot err"></i>ERROR</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- New 3D Scene Card -->
+      <div class="card" data-card="scene">
+        <div class="card-glow"></div>
+        <h3 class="card-title">Vista 3D del Centro de Datos</h3>
+        <div class="scene-container" style="position: relative;">
+          <a-scene vr-mode-ui="enabled: false" webxr="optionalFeatures: dom-overlay, hit-test, local-floor; overlayElement: .hud-container;" renderer="colorManagement: true; antialias: true" background="color:#020617" embedded>
+            <a-entity position="0 1.6 5">
+              <a-camera look-controls="enabled: true" wasd-controls="enabled: false"></a-camera>
+            </a-entity>
+            
+            <a-entity id="rackContainer"></a-entity>
+            <a-entity id="netFX"></a-entity>
+            <a-entity light="type:ambient; color:#ffffff; intensity:0.6"></a-entity>
+            <a-entity light="type:directional; color:#ffffff; intensity:0.6" position="0 4 3"></a-entity>
+          </a-scene>
+          
+          <!-- WASD Movement Controls Overlay -->
+          <div class="movement-controls" style="
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 8px;
+            z-index: 10;
+          ">
+            <button class="control-btn" data-key="KeyW" style="
+              background: rgba(18, 24, 38, 0.9);
+              border: 1px solid #334155;
+              border-radius: 8px;
+              padding: 12px 16px;
+              color: var(--text);
+              font-size: 14px;
+              cursor: pointer;
+              backdrop-filter: blur(8px);
+              transition: all 0.2s ease;
+            ">↑</button>
+            <button class="control-btn" data-key="KeyA" style="
+              background: rgba(18, 24, 38, 0.9);
+              border: 1px solid #334155;
+              border-radius: 8px;
+              padding: 12px 16px;
+              color: var(--text);
+              font-size: 14px;
+              cursor: pointer;
+              backdrop-filter: blur(8px);
+              transition: all 0.2s ease;
+            ">→</button>
+            <button class="control-btn" data-key="KeyS" style="
+              background: rgba(18, 24, 38, 0.9);
+              border: 1px solid #334155;
+              border-radius: 8px;
+              padding: 12px 16px;
+              color: var(--text);
+              font-size: 14px;
+              cursor: pointer;
+              backdrop-filter: blur(8px);
+              transition: all 0.2s ease;
+            ">↓</button>
+            <button class="control-btn" data-key="KeyD" style="
+              background: rgba(18, 24, 38, 0.9);
+              border: 1px solid #334155;
+              border-radius: 8px;
+              padding: 12px 16px;
+              color: var(--text);
+              font-size: 14px;
+              cursor: pointer;
+              backdrop-filter: blur(8px);
+              transition: all 0.2s ease;
+            ">←</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" data-card="2">
+        <div class="card-glow"></div>
+        <h3 class="card-title">
+          <span>Inventario de Servidores</span>
+          <button class="interactive-button small-btn" id="btnAddServer" style="float: right; margin-top: -5px;">+</button>
+        </h3>
+        <div class="scrollable">
+          <table class="server-table" id="srvTable">
+            <thead>
+              <tr>
+                <th>Servidor</th>
+                <th>CPU%</th>
+                <th>RAM%</th>
+                <th>Disco%</th>
+                <th>Red Mbps</th>
+                <th>Temp</th>
+                <th>Estado</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card" data-card="3">
+        <div class="card-glow"></div>
+        <h3 class="card-title">Control de Ventiladores</h3>
+        <div class="scrollable" id="fanControlPanel">
+          <div class="muted-text">Seleccione un servidor para configurar ventiladores.</div>
+        </div>
+      </div>
+
+      <div class="card" data-card="4">
+        <div class="card-glow"></div>
+        <h3 class="card-title">
+          <div class="tabs">
+            <button class="tab-btn active" data-tab="console">Consola</button>
+            <button class="tab-btn" data-tab="network">Red</button>
+          </div>
+        </h3>
+        <div class="content-box">
+          <div id="console-panel" class="tab-content active">
+            <div class="logs" id="logView" style="max-height: 200px; overflow-y: auto;"></div>
+            <div class="button-row">
+              <button class="interactive-button small-btn" id="btnExportLog">Exportar Log</button>
+              <button class="interactive-button small-btn" id="btnClearLog">Limpiar Log</button>
+            </div>
+          </div>
+          <div id="network-panel" class="tab-content" style="display: none;">
+            <div class="scrollable">
+              <table class="network-table" id="netTrafficTable">
+                <thead>
+                  <tr>
+                    <th>Origen</th>
+                    <th>Destino</th>
+                    <th>Tipo</th>
+                    <th>Paquete</th>
+                    <th>Estado</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <!-- Network traffic will be populated here -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card card-secondary" data-card="5">
+        <div class="card-glow"></div>
+        <h3 class="card-title" id="panelTitle">Panel del Servidor</h3>
+        <div class="scrollable" id="srvPanel">
+          <div class="muted-text" id="panelDefaultMsg">Seleccione un servidor para ver sus detalles.</div>
+          <div id="panelContent" style="display:none;">
+            <div class="control-row">
+              <label class="toggle">
+                <span>Power</span>
+                <input id="pPower" type="checkbox">
+                <span class="toggle-slider"></span>
+              </label>
+              <button class="interactive-button warn small-btn" id="btnSrvReboot">Reiniciar</button>
+            </div>
+            
+            <div class="server-stats">
+              <div class="stat-item"><span>Nombre</span><b id="pName">-</b></div>
+              <div class="stat-item"><span>Uptime</span><b id="pUptime">0s</b></div>
+              <div class="stat-item"><span>IP</span><b id="pIP">-</b></div>
+              <div class="stat-item"><span>Rol</span><b id="pRole">-</b></div>
+              <div class="stat-item"><span>Temperatura</span><b id="pTemp">-</b></div>
+              
+              <div class="progress-section">
+                <div>CPU</div>
+                <div class="progress-bar"><div class="progress-fill" id="pCPU"></div></div>
+              </div>
+              <div class="progress-section">
+                <div>RAM</div>
+                <div class="progress-bar"><div class="progress-fill" id="pRAM"></div></div>
+              </div>
+              <div class="progress-section">
+                <div>Disco</div>
+                <div class="progress-bar"><div class="progress-fill" id="pDISK"></div></div>
+              </div>
+              <div class="progress-section">
+                <div>Red</div>
+                <div class="progress-bar"><div class="progress-fill" id="pNET"></div></div>
+              </div>
+            </div>
+
+            <h4 style="margin: 12px 0 8px;">Drivers de I/O</h4>
+            <div class="scrollable-section" id="driverRow"></div>
+            
+            <h4 style="margin: 12px 0 8px;">Servicios</h4>
+            <div class="scrollable-section" id="serviceRow"></div>
+            
+            <h4 style="margin: 12px 0 8px;">Ventiladores</h4>
+            <div class="fan-controls scrollable" id="fanRow"></div>
+            
+            <h4 style="margin: 12px 0 8px;">Script (simula carga)</h4>
+            <textarea id="pScript" class="script-editor" placeholder="# Pega aquí un script de ejemplo"></textarea>
+            <div class="button-row">
+              <button class="interactive-button small-btn" id="btnRunScript">Ejecutar</button>
+              <button class="interactive-button small-btn" id="btnStopScript">Detener</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // --------------------------- Utilidades ---------------------------
+    const fmt = (n, d=1)=> (Math.round(n*10**d)/10**d).toFixed(d)
+    const clamp = (v, a, b)=> Math.max(a, Math.min(b, v))
+    const rand = (a,b)=> a + Math.random()*(b-a)
+    const choice = arr => arr[Math.floor(Math.random()*arr.length)]
+    const logView = document.getElementById('logView')
+    const MAX_LOG_ENTRIES = 100; // Limit log entries
+    
+    function log(line){
+      const t = new Date().toLocaleTimeString()
+      const entry = `[${t}] ${line}`
+      
+      // Add to beginning of log view
+      logView.textContent += entry + '\n'
+      
+      // Limit log entries to prevent overflow
+      const lines = logView.textContent.split('\n')
+      if (lines.length > MAX_LOG_ENTRIES) {
+        logView.textContent = lines.slice(-MAX_LOG_ENTRIES).join('\n')
+      }
+      
+      logView.scrollTop = logView.scrollHeight
+    }
+
+    let serverIdCounter = 6;
+    const fakeIPs = Array.from({length: 20}, (_, i) => `18${rand(1,9)}.${rand(10,99)}.${rand(10,99)}.${rand(2,254)}`);
+
+    // --------------------------- Modelo ---------------------------
+    class Driver{
+      constructor(id, type, capacity){
+        this.id = id; this.type = type; // 'net' | 'disk' | 'usb'
+        this.capacity = capacity; // Mbps o MB/s
+        this.queue = 0; // MB
+        this.errorRate = 0; // 0..1
+        this.enabled = true;
+      }
+      tick(dt){
+        if(!this.enabled) return {throughput:0, errors:0}
+        // proceso de cola con errores
+        const process = Math.min(this.queue, this.capacity*dt)
+        this.queue -= process
+        const errors = Math.random() < this.errorRate ? rand(0, process*0.1) : 0
+        if(errors>0) log(`DRV ${this.id}: error de I/O ~${fmt(errors,2)} MB`)
+        return {throughput:process-errors, errors}
+      }
+      injectLoad(mb){ this.queue += mb }
+      setErrorRate(p){ this.errorRate = clamp(p,0,1) }
+    }
+
+    class Service{
+      constructor(name, impact){ // impact: {cpu, ram, net, disk}
+        this.name = name; this.impact = impact; this.running = false
+      }
+      start(){ if(!this.running){ this.running = true; log(`Servicio ${this.name} iniciado`) } }
+      stop(){ if(this.running){ this.running = false; log(`Servicio ${this.name} detenido`) } }
+    }
+
+    class Server{
+      constructor(id, role, ip){
+        this.id = id; this.role = role; this.ip = ip
+        this.cpu=0; this.ram=0; this.disk=0; this.net=0
+        this.temp=20; this.uptime=0; this.state='ok' // 'ok'|'warn'|'err'
+        
+        this.powerState = 'off' // 'off'|'booting'|'on'|'shutting_down'
+        this.powerTimer = 0
+
+        this.maxFans = Math.floor(rand(4, 7)); // 4, 5, or 6
+        this.fans = [];
+        for (let i = 0; i < this.maxFans; i++) {
+            this.fans.push({ id: `fan-${i}`, enabled: true });
+        }
+
+        this.drivers = {
+          net0: new Driver('net0','net', 120), // Mbps
+          net1: new Driver('net1','net', 100), // Mbps
+          net2: new Driver('net2','net', 80),  // Mbps
+          net3: new Driver('net3','net', 60),  // Mbps
+          disk0: new Driver('disk0','disk', 250), // MB/s
+          disk1: new Driver('disk1','disk', 180), // MB/s
+          disk2: new Driver('disk2','disk', 320), // MB/s
+          disk3: new Driver('disk3','disk', 150), // MB/s
+          disk4: new Driver('disk4','disk', 200), // MB/s
+          usb0: new Driver('usb0','usb', 40), // MB/s
+          usb1: new Driver('usb1','usb', 25), // MB/s
+          usb2: new Driver('usb2','usb', 30), // MB/s
+          nvme0: new Driver('nvme0','nvme', 800), // MB/s
+          nvme1: new Driver('nvme1','nvme', 1200), // MB/s
+          sata0: new Driver('sata0','sata', 540), // MB/s
+          sata1: new Driver('sata1','sata', 540), // MB/s
+          raid0: new Driver('raid0','raid', 1000), // MB/s
+          fibre0: new Driver('fibre0','fibre', 4000), // MB/s
+        }
+        this.services = [
+          new Service('nginx', {cpu:2, ram:1, net:4, disk:0.1}),
+          new Service('postgres', {cpu:3, ram:3, net:1, disk:3}),
+          new Service('redis', {cpu:2, ram:1.5, net:1, disk:0.2}),
+          new Service('worker', {cpu:3, ram:1, net:1.5, disk:0.5}),
+          new Service('backup', {cpu:1, ram:0.5, net:0.5, disk:8}),
+          new Service('monitor', {cpu:0.5, ram:0.3, net:0.2, disk:0.1})
+        ]
+        this.scriptLoad = 0 // % CPU por tick
+        this.scriptRunning = false
+      }
+      totalImpact(){
+        let i = {cpu:0, ram:0, net:0, disk:0}
+        for(const s of this.services){ if(s.running){
+          i.cpu+=s.impact.cpu; i.ram+=s.impact.ram; i.net+=s.impact.net; i.disk+=s.impact.disk
+        }}
+        if(this.scriptRunning) i.cpu += this.scriptLoad
+        return i
+      }
+      tick(dt){
+        // Power state machine
+        if (this.powerState === 'booting') {
+            this.powerTimer += dt;
+            this.cpu = clamp(this.powerTimer / 5 * 30, 0, 30);
+            this.ram = clamp(this.powerTimer / 5 * 40, 0, 40);
+            this.temp = clamp(20 + this.powerTimer * 3, 20, 35);
+            if (this.powerTimer >= 5) { // 5s boot time
+                this.powerState = 'on';
+                this.powerTimer = 0;
+                this.uptime = 0;
+                log(`Srv ${this.id} arrancado.`);
+                this.services.forEach(s => s.start());
+            }
+            return;
+        } else if (this.powerState === 'shutting_down') {
+            this.powerTimer += dt;
+            this.cpu = clamp(30 - this.powerTimer / 3 * 30, 0, 30);
+            this.ram = clamp(40 - this.powerTimer / 3 * 40, 0, 40);
+            if (this.powerTimer >= 3) { // 3s shutdown time
+                this.powerState = 'off';
+                this.powerTimer = 0;
+                this.cpu = 0; this.ram = 0; this.disk = 0; this.net = 0; this.temp = 20;
+                this.uptime = 0;
+                log(`Srv ${this.id} apagado.`);
+            }
+            return;
+        } else if (this.powerState === 'off') {
+            this.temp = clamp(this.temp - dt * 0.5, 20, this.temp);
+            return;
+        }
+
+        // --- Overheat Check ---
+        if (this.temp > 100 && this.powerState === 'on') {
+            log(`Srv ${this.id} OVERHEATED. Forzando apagado.`);
+            this.crash();
+            this.powerOff();
+            return; // Stop further processing this tick
+        }
+
+        // --- Main tick logic (only when ON) ---
+        this.uptime += dt
+        const imp = this.totalImpact()
+        // dinámica simple
+        this.cpu = clamp(this.cpu + (imp.cpu - this.cpu)*0.1 + rand(-1,1), 0, 100)
+        this.ram = clamp(this.ram + (imp.ram - this.ram)*0.08 + rand(-0.5,0.5), 0, 100)
+        
+        // --- Disk I/O ---
+        const diskDrivers = Object.values(this.drivers).filter(d => ['disk', 'sata', 'nvme', 'raid', 'fibre'].includes(d.type));
+        const enabledDiskDrivers = diskDrivers.filter(d => d.enabled);
+        if (enabledDiskDrivers.length > 0) {
+            const diskLoad = imp.disk * dt * 0.5; // Load in MB
+            enabledDiskDrivers.forEach(d => d.injectLoad(diskLoad / enabledDiskDrivers.length));
+        }
+
+        let totalDiskQueue = 0, totalDiskCapacity = 0, totalDiskThroughput = 0;
+        diskDrivers.forEach(d => {
+            const res = d.tick(dt);
+            totalDiskThroughput += res.throughput;
+            totalDiskQueue += d.queue;
+            if (d.enabled) totalDiskCapacity += d.capacity;
+        });
+        
+        // Use a metric that represents utilization over time, not just queue size
+        this.disk = totalDiskCapacity > 0 ? clamp((totalDiskThroughput / (totalDiskCapacity * dt)) * 100 + (totalDiskQueue / 5), 0, 100) : 0;
+        if (diskDrivers.length > 0 && enabledDiskDrivers.length === 0 && totalDiskQueue > 0) this.disk = 100;
+
+
+        // --- Network I/O ---
+        const netDrivers = Object.values(this.drivers).filter(d => d.type === 'net');
+        const enabledNetDrivers = netDrivers.filter(d => d.enabled);
+        if (enabledNetDrivers.length > 0) {
+            const netLoad = imp.net * dt * 5;
+            enabledNetDrivers.forEach(d => d.injectLoad(netLoad / enabledNetDrivers.length));
+        }
+        
+        let totalNetThroughput = 0;
+        netDrivers.forEach(d => {
+            const res = d.tick(dt);
+            totalNetThroughput += res.throughput;
+        });
+
+        this.net = clamp(totalNetThroughput * 2, 0, 100);
+
+        // Temperatura ligada a CPU y ventiladores
+        const activeFans = this.fans.filter(f => f.enabled).length;
+        const coolingFactor = activeFans * 0.08; // Cada ventilador contribuye al enfriamiento
+        const heatGeneration = this.cpu * 0.025; // La CPU genera calor
+        this.temp = clamp(this.temp + (heatGeneration - coolingFactor), 20, 110)
+
+        // Estado
+        const prev = this.state
+        if(this.state !== 'err') { // Don't auto-recover from crash
+          if(this.temp>90 || this.cpu>95 || this.ram>95) this.state='err'
+          else if(this.temp>75 || this.cpu>80 || this.ram>85 || this.disk>80) this.state='warn'
+          else this.state='ok'
+        }
+        if(prev!==this.state) log(`Srv ${this.id} -> ${this.state.toUpperCase()}`)
+        // The generateTraffic function is responsible for creating the packet visualizations
+        // as it has the source/destination context.
+      }
+      crash(){ this.state='err'; log(`Srv ${this.id} CRASH`) }
+      heal(){ this.state='ok'; this.temp=35; this.services.forEach(s=>s.start()); log(`Srv ${this.id} reparado`) }
+
+      powerOn() {
+        if (this.powerState === 'off') {
+            this.powerState = 'booting';
+            this.powerTimer = 0;
+            log(`Srv ${this.id} iniciando...`);
+        }
+      }
+
+      powerOff() {
+        if (this.powerState === 'on' || this.powerState === 'booting') {
+            this.powerState = 'shutting_down';
+            this.powerTimer = 0;
+            this.services.forEach(s => s.stop());
+            log(`Srv ${this.id} apagando...`);
+        }
+      }
+
+      reboot() {
+        if (this.powerState === 'on' || this.state === 'err') {
+            this.powerOff();
+            // This is a simplification. A real impl would use a callback or promise.
+            setTimeout(() => this.powerOn(), 3500); 
+        }
+      }
+    }
+
+    // --------------------------- Simulación ---------------------------
+    const sim = {
+      t:0, running:true, speed:1, servers:[], selection:null,
+      trafficLog: []
+    }
+
+    // --------------------------- Controles de Movimiento ---------------------------
+    let moveForward = false;
+    let moveBackward = false;
+    let moveLeft = false;
+    let moveRight = false;
+    let prevTime = performance.now();
+    const velocity = new THREE.Vector3();
+    const direction = new THREE.Vector3();
+
+    function setupMovementControls() {
+        const scene = document.querySelector('a-scene');
+        const camera = scene.querySelector('a-camera');
+        
+        // WASD Controls for Desktop
+        document.addEventListener('keydown', (event) => {
+            switch (event.code) {
+                case 'KeyW': moveForward = true; break;
+                case 'KeyS': moveBackward = true; break;
+                case 'KeyD': moveLeft = true; break;
+                case 'KeyA': moveRight = true; break;
+            }
+        });
+
+        document.addEventListener('keyup', (event) => {
+            switch (event.code) {
+                case 'KeyW': moveForward = false; break;
+                case 'KeyS': moveBackward = false; break;
+                case 'KeyD': moveLeft = false; break;
+                case 'KeyA': moveRight = false; break;
+            }
+        });
+
+        // Mobile joystick with nipple.js
+        if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)) {
+            const joystickContainer = document.createElement('div');
+            joystickContainer.id = 'joystick-container';
+            joystickContainer.style.cssText = `
+                position: fixed;
+                bottom: 20px;
+                left: 20px;
+                width: 120px;
+                height: 120px;
+                z-index: 1000;
+                pointer-events: none;
+            `;
+            document.body.appendChild(joystickContainer);
+
+            // Load nipple.js for joystick
+            const script = document.createElement('script');
+            script.src = 'https://esm.sh/nipplejs';
+            script.onload = () => {
+                const manager = nipplejs.create({
+                    zone: joystickContainer,
+                    mode: 'static',
+                    position: { left: '50%', top: '50%' },
+                    color: '#38bdf8',
+                    size: 80
+                });
+
+                let joystickInput = { x: 0, y: 0 };
+                manager.on('move', (evt, data) => {
+                    const angle = data.angle.radian;
+                    const distance = data.distance / 40; // Normalize distance
+                    joystickInput.x = Math.cos(angle) * distance;
+                    joystickInput.y = Math.sin(angle) * distance;
+                    
+                    // Map joystick input to movement
+                    moveForward = joystickInput.y > 0.1;
+                    moveBackward = joystickInput.y < -0.1;
+                    moveLeft = joystickInput.x < -0.1;
+                    moveRight = joystickInput.x > 0.1;
+                });
+
+                manager.on('end', () => {
+                    moveForward = moveBackward = moveLeft = moveRight = false;
+                });
+            };
+            document.head.appendChild(script);
+        }
+
+        // Add movement loop to aframe
+        scene.addEventListener('loaded', () => {
+            function updateMovement() {
+                const time = performance.now();
+                const delta = (time - prevTime) / 1000;
+
+                velocity.x -= velocity.x * 10.0 * delta;
+                velocity.z -= velocity.z * 10.0 * delta;
+
+                direction.z = Number(moveForward) - Number(moveBackward);
+                direction.x = Number(moveRight) - moveLeft;
+                direction.normalize();
+
+                if (moveForward || moveBackward) velocity.z -= direction.z * 400.0 * delta;
+                if (moveLeft || moveRight) velocity.x -= direction.x * 400.0 * delta;
+
+                const cameraPosition = camera.getAttribute('position');
+                camera.setAttribute('position', {
+                    x: cameraPosition.x + velocity.x * delta,
+                    y: cameraPosition.y,
+                    z: cameraPosition.z + velocity.z * delta
+                });
+
+                prevTime = time;
+                requestAnimationFrame(updateMovement);
+            }
+            
+            updateMovement();
+        });
+    }
+
+    function init(){
+      // Crear 6 servidores + racks 3D
+      const roles = ['web','db','cache','worker','gateway','files']
+      if (sim.servers.length === 0) { // Only create default if no state restored
+        for(let i=0;i<6;i++){
+          const srv = new Server(`srv-${i+1}`, roles[i%roles.length], `10.0.0.${i+10}`)
+          if (i < 3) srv.powerOn(); // Start first 3 servers
+          sim.servers.push(srv)
+        }
+      }
+      layoutRacks3D(sim.servers)
+      bindUI()
+      restoreState()
+      // Arrancar algunos servicios si es una sim nueva
+      if (!localStorage.getItem('srvsim')) {
+        sim.servers.forEach((s,i)=>{
+          s.services.forEach(sv=>{ if(Math.random()<0.6) sv.start() })
+          if(i===1) s.services.forEach(sv=>sv.start()) // db activo
+        })
+      }
+      setupMovementControls();
+      loop()
+    }
+
+    function loop(){
+      const dt = sim.running ? (sim.speed?0.2:0.1) : 0
+      update(dt)
+      setTimeout(loop, 100) // 10 Hz
+    }
+
+    function update(dt){
+      if(dt<=0) return
+      sim.t += dt
+      document.getElementById('simTime').textContent = fmt(sim.t,1)+"s"
+      // tick servidores
+      sim.servers.forEach(s=>s.tick(dt))
+      // generar trafico
+      generateTraffic(dt)
+      // UI
+      renderTable()
+      renderNetworkLog() // <-- Ensure network log is rendered
+      updatePanel()
+      persistState()
+    }
+
+    // --------------------------- 3D ---------------------------
+    function layoutRacks3D(list){
+      const cont = document.getElementById('rackContainer')
+      cont.innerHTML = ''
+      const cols = 3
+      const numRows = Math.ceil(list.length / cols);
+      const startZ = -1.1 * (numRows - 1);
+      
+      list.forEach((s,i)=>{
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        const x = col * 2.2 - (2.2 * (Math.min(list.length, cols) - 1) / 2);
+        const z = startZ - row * 2.2;
+
+        const el = document.createElement('a-box')
+        el.setAttribute('position', `${x} 1.0 ${z}`)
+        el.setAttribute('depth','1.6')
+        el.setAttribute('height','1.6')
+        el.setAttribute('width','1.0')
+        el.setAttribute('material','metalness:0.5; roughness:0.2; color:#111827;')
+        el.setAttribute('class','srvbox')
+        el.dataset.sid = s.id
+        const label = document.createElement('a-entity')
+        label.setAttribute('text', `value:${s.id}; color:#cbd5e1; align:center; width:2`)
+        label.setAttribute('position','0 1.0 0.81')
+        el.appendChild(label)
+        el.addEventListener('click', ev=> { selectServer(s.id) })
+        cont.appendChild(el)
+      })
+      updateServerColors()
+    }
+
+    function updateServerColors(){
+      document.querySelectorAll('.srvbox').forEach(el=>{
+        const s = sim.servers.find(x=>x.id===el.dataset.sid)
+        let c = '#111827'; // Off color
+        if (s.powerState === 'booting' || s.powerState === 'shutting_down') {
+            c = '#38bdf8'; // Blue for booting/shutdown
+        } else if (s.powerState === 'on') {
+            c = s.state==='ok'?'#16a34a':s.state==='warn'?'#f59e0b':'#ef4444'
+        }
+        el.setAttribute('color', c)
+      })
+    }
+    
+    const trafficColors = {
+        WEB: '#38bdf8', // blue
+        API: '#a78bfa', // violet
+        SOCIAL: '#f472b6', // pink
+        DB: '#34d399', // green
+        FILE: '#fbbf24', // amber
+        AUTH: '#f87171', // red
+    };
+
+    function getEntityPosition(entity) {
+        if (typeof entity === 'string' && entity === 'internet') {
+            return { x: rand(-7, 7), y: 1.6, z: 6 };
+        }
+        if (entity instanceof Server) {
+            const el = document.querySelector(`.srvbox[data-sid="${entity.id}"]`);
+            if (el) {
+                const pos = el.getAttribute('position');
+                return { x: pos.x, y: pos.y + 0.2, z: pos.z };
+            }
+        }
+        // Fallback for servers not yet in DOM, etc.
+        const idx = sim.servers.indexOf(entity);
+        const cols = 3;
+        const row = Math.floor(idx / cols);
+        const x = (idx % cols) * 2.2 - (2.2 * (Math.min(sim.servers.length, cols) - 1) / 2);
+        const z = -1.1 * (Math.ceil(sim.servers.length / cols) - 1) - row * 2.2;
+        return { x: x, y: 1.2, z: z };
+    }
+
+    function spawnPacketFX(source, destination, trafficType){
+      if (!source || !destination) return;
+      if (source.powerState === 'off' || destination.powerState === 'off') return;
+
+      const netFX = document.getElementById('netFX')
+      const dot = document.createElement('a-sphere')
+      dot.setAttribute('radius','0.03')
+      dot.setAttribute('color', trafficColors[trafficType] || '#ffffff')
+      
+      const sourcePos = getEntityPosition(source);
+      const destPos = getEntityPosition(destination);
+
+      dot.setAttribute('position', `${sourcePos.x} ${sourcePos.y} ${sourcePos.z}`)
+      
+      const anim = document.createElement('a-animation')
+      anim.setAttribute('attribute','position')
+      anim.setAttribute('dur', source === 'internet' ? 1200 : 400)
+      anim.setAttribute('to', `${destPos.x} ${destPos.y} ${destPos.z}`)
+      anim.setAttribute('easing','linear')
+      anim.addEventListener('animationend', ()=> netFX.removeChild(dot))
+      dot.appendChild(anim)
+      netFX.appendChild(dot)
+    }
+
+    // --------------------------- Tráfico de Red ---------------------------
+    function generateTraffic(dt) {
+        // Always generate some traffic every tick
+        const webServers = sim.servers.filter(s => s.role === 'web' && s.powerState === 'on');
+        const dbServers = sim.servers.filter(s => s.role === 'db' && s.powerState === 'on');
+        const workerServers = sim.servers.filter(s => s.role === 'worker' && s.powerState === 'on');
+        const filesServers = sim.servers.filter(s => s.role === 'files' && s.powerState === 'on');
+        
+        if (sim.servers.filter(s => s.powerState === 'on').length === 0) return;
+
+        let req = {};
+        const r = Math.random();
+        
+        const activeServers = sim.servers.filter(s => s.powerState === 'on');
+        if (activeServers.length === 0) return;
+        
+        const target = choice(activeServers);
+        if (!target) return;
+
+        if (r < 0.3) { // WEB Request
+            req = { type: 'WEB', source: choice(fakeIPs), target, up: rand(1, 5), down: rand(10, 200) };
+            spawnPacketFX('internet', req.target, req.type);
+        } else if (r < 0.5) { // SOCIAL media
+            req = { type: 'SOCIAL', source: choice(fakeIPs), target, up: rand(5, 100), down: rand(5, 50) };
+            spawnPacketFX('internet', req.target, req.type);
+        } else if (r < 0.7) { // API Call
+            const apiTarget = choice(activeServers);
+            req = { type: 'API', source: choice(fakeIPs), target: apiTarget, up: rand(1, 10), down: rand(2, 80) };
+            spawnPacketFX('internet', req.target, req.type);
+            // API calls often trigger DB queries
+            if (Math.random() < 0.4) {
+                const dbTarget = choice(activeServers);
+                const dbReq = { type: 'DB', source: apiTarget, target: dbTarget, up: rand(1, 5), down: rand(10, 500) };
+                logNetworkRequest(dbReq);
+                spawnPacketFX(dbReq.source, dbReq.target, dbReq.type);
+            }
+        } else if (r < 0.9) { // FILE Download
+            req = { type: 'FILE', source: choice(fakeIPs), target: choice(activeServers), up: rand(1,2), down: rand(1024, 10240) };
+            spawnPacketFX('internet', req.target, req.type);
+        } else { // AUTH attempt
+            req = { type: 'AUTH', source: choice(fakeIPs), target, up: rand(1, 2), down: rand(1, 5) };
+            spawnPacketFX('internet', req.target, req.type);
+        }
+        
+        if (req.target) {
+            logNetworkRequest(req);
+        }
+    }
+
+    function logNetworkRequest(req) {
+        const status = (req.target.state === 'ok' && req.target.powerState === 'on') ? '200 OK' : '503 ERR';
+
+        // Apply load to target server
+        if (status === '200 OK') {
+            const netDrivers = Object.values(req.target.drivers).filter(d => d.type === 'net' && d.enabled);
+            if (netDrivers.length > 0) {
+                netDrivers.forEach(d => d.injectLoad((req.up + req.down) / 1024 / netDrivers.length)); // in MB
+            }
+            req.target.cpu = clamp(req.target.cpu + rand(0.1, 0.5), 0, 100);
+            if (req.type === 'DB') {
+                const diskDrivers = Object.values(req.target.drivers).filter(d => ['disk', 'nvme', 'sata', 'raid'].includes(d.type) && d.enabled);
+                if (diskDrivers.length > 0) {
+                    diskDrivers.forEach(d => d.injectLoad(req.down / 1024 / diskDrivers.length));
+                }
+                req.target.cpu = clamp(req.target.cpu + rand(0.5, 2), 0, 100);
+            }
+        }
+        
+        const logEntry = { ...req, status, time: new Date() };
+        sim.trafficLog.unshift(logEntry);
+        if (sim.trafficLog.length > 100) {
+            sim.trafficLog.pop();
+        }
+        renderNetworkLog();
+    }
+
+    function renderNetworkLog() {
+        const tbody = document.querySelector('#netTrafficTable tbody');
+        if (!tbody) return;
+        
+        const rows = sim.trafficLog.slice(0, 50).map(req => {
+            const sourceName = req.source.id || req.source;
+            const up = req.up > 1024 ? `${fmt(req.up/1024,1)}M` : `${fmt(req.up,0)}K`;
+            const down = req.down > 1024 ? `${fmt(req.down/1024,1)}M` : `${fmt(req.down,0)}K`;
+            const statusColor = req.status === '200 OK' ? 'var(--ok)' : 'var(--err)';
+
+            return `<tr>
+                <td>${sourceName}</td>
+                <td>${req.target.id}</td>
+                <td style="color:${trafficColors[req.type]}">${req.type}</td>
+                <td>${down}↓ / ${up}↑</td>
+                <td style="color:${statusColor}">${req.status}</td>
+            </tr>`;
+        }).join('');
+        tbody.innerHTML = rows || '<tr><td colspan="5" style="text-align: center; color: var(--text-secondary); padding: 20px;">Esperando tráfico de red...</td></tr>';
+    }
+
+    // --------------------------- UI render ---------------------------
+    const srvTableBody = document.querySelector('#srvTable tbody')
+    function renderTable(){
+      updateServerColors()
+      srvTableBody.innerHTML = ''
+      for(const s of sim.servers){
+        const tr = document.createElement('tr')
+        tr.dataset.sid = s.id;
+        
+        let stateTxt = s.powerState.toUpperCase();
+        let stateColor = '#1f2937';
+        if (s.powerState === 'on') {
+            stateTxt = s.state.toUpperCase();
+            stateColor = s.state==='ok'?'#052e16':s.state==='warn'?'#3f1d11':'#3f0a0a';
+        } else if (s.powerState === 'booting') {
+            stateColor = '#0c4a6e';
+        }
+
+        const statePillColor = s.powerState === 'on' 
+          ? (s.state==='ok'?'#34d399':s.state==='warn'?'#fbbf24':'#f87171')
+          : '#9ca3af';
+
+        tr.innerHTML = `
+          <td><a href="#" data-sel="${s.id}">${s.id}</a></td>
+          <td>${fmt(s.cpu)}</td>
+          <td>${fmt(s.ram)}</td>
+          <td>${fmt(s.disk)}</td>
+          <td>${fmt(s.net)}</td>
+          <td>${fmt(s.temp,0)}°C</td>
+          <td><span class="pill" style="border-color:transparent; background:${stateColor}; color:${statePillColor}">${stateTxt}</span></td>
+          <td><button class="btn err" data-del="${s.id}" style="padding: 2px 6px; font-size: 10px;">X</button></td>
+        `
+        tr.querySelector('a').addEventListener('click', e=>{ e.preventDefault(); selectServer(s.id) })
+        srvTableBody.appendChild(tr)
+      }
+    }
+
+    function selectServer(id){
+      sim.selection = sim.servers.find(s=>s.id===id) || null
+      renderPanel()
+    }
+
+    function updatePanel() {
+        const s = sim.selection;
+        if (!s) return;
+
+        // Only update dynamic values
+        document.getElementById('pUptime').textContent = fmt(s.uptime, 1) + 's';
+        document.getElementById('pTemp').textContent = `${fmt(s.temp,0)}°C`;
+
+        const pPowerSwitch = document.getElementById('pPower');
+        pPowerSwitch.checked = (s.powerState === 'on' || s.powerState === 'booting');
+        pPowerSwitch.disabled = (s.powerState === 'booting' || s.powerState === 'shutting_down');
+        
+        const isOff = s.powerState === 'off';
+        panelContent.querySelectorAll('input, button, textarea').forEach(el => {
+            if(el.id !== 'pPower' && el.id !== 'btnSrvReboot') {
+              el.disabled = isOff || s.powerState === 'shutting_down';
+            }
+        });
+        document.getElementById('btnSrvReboot').disabled = s.powerState === 'booting' || s.powerState === 'shutting_down';
+
+
+        const w = (el, val, col) => {
+            el.style.width = clamp(val, 0, 100) + '%';
+            el.style.background = col;
+        };
+        w(document.getElementById('pCPU'), s.cpu, s.cpu > 90 ? '#ef4444' : s.cpu > 75 ? '#f59e0b' : '#22c55e');
+        w(document.getElementById('pRAM'), s.ram, s.ram > 90 ? '#ef4444' : s.ram > 75 ? '#f59e0b' : '#22c55e');
+        w(document.getElementById('pDISK'), s.disk, s.disk > 80 ? '#ef4444' : s.disk > 65 ? '#f59e0b' : '#22c55e');
+        w(document.getElementById('pNET'), s.net, s.net > 80 ? '#22c55e' : '#38bdf8');
+        
+        // Update driver queue info, as it's dynamic
+        for (const [k, d] of Object.entries(s.drivers)) {
+            const el = document.getElementById(`driver-queue-${k}`);
+            if (el) {
+                el.textContent = `${fmt(d.queue,1)}MB`;
+            }
+        }
+    }
+
+    function renderPanel(){
+      const s = sim.selection;
+      const panelDefaultMsg = document.getElementById('panelDefaultMsg');
+      const panelContent = document.getElementById('panelContent');
+      
+      if (!s) {
+          panelDefaultMsg.style.display = 'block';
+          panelContent.style.display = 'none';
+          document.getElementById('panelTitle').textContent = `Panel del Servidor`;
+          return;
+      }
+
+      panelDefaultMsg.style.display = 'none';
+      panelContent.style.display = 'block';
+
+      document.getElementById('panelTitle').textContent = `Panel del Servidor • ${s.id}`
+      document.getElementById('pName').textContent = s.id
+      document.getElementById('pIP').textContent = s.ip
+      document.getElementById('pRole').textContent = s.role
+      
+      updatePanel(); // Set initial values for bars
+
+      // Drivers
+      const drow = document.getElementById('driverRow')
+      drow.innerHTML = ''
+      for(const [k,d] of Object.entries(s.drivers)){
+        const div = document.createElement('div')
+        div.className='pill'
+        div.innerHTML = `<b>${k}</b> ${d.type.toUpperCase()} • cap ${d.capacity}${d.type==='net'?'Mbps':'MB/s'} • cola <span id="driver-queue-${k}">${fmt(d.queue,1)}MB</span>`+
+          ` <label class="switch" style="margin-left:6px"><input type="checkbox" ${d.enabled?'checked':''}><i></i></label>`
+        const sw = div.querySelector('input')
+        sw.addEventListener('change',()=>{ d.enabled = sw.checked; log(`DRV ${k} ${d.enabled?'on':'off'}`) })
+        drow.appendChild(div)
+      }
+
+      // Servicios
+      const srow = document.getElementById('serviceRow')
+      srow.innerHTML = ''
+      for(const svc of s.services){
+        const div = document.createElement('div')
+        div.className='pill'
+        div.innerHTML = `<b>${svc.name}</b> cpu ${svc.impact.cpu}% ram ${svc.impact.ram}% net ${svc.impact.net} disk ${svc.impact.disk}`+
+          ` <label class="switch" style="margin-left:6px"><input type="checkbox" ${svc.running?'checked':''}><i></i></label>`
+        const sw = div.querySelector('input')
+        sw.addEventListener('change',()=>{ sw.checked?svc.start():svc.stop() })
+        srow.appendChild(div)
+      }
+      
+      // Ventiladores (moved to dedicated panel)
+      renderFanControlPanel();
+    }
+
+    function renderFanControlPanel() {
+      const s = sim.selection;
+      const fanControlPanel = document.getElementById('fanControlPanel');
+      
+      if (!s) {
+        fanControlPanel.innerHTML = '<div class="muted-text" style="text-align: center; padding: 20px;">Seleccione un servidor para configurar ventiladores.</div>';
+        return;
+      }
+
+      fanControlPanel.innerHTML = `<h4 style="margin: 0 0 12px 0; font-size: 13px;">${s.id} • ${s.maxFans} ventiladores</h4>`;
+      
+      for (const fan of s.fans) {
+        const div = document.createElement('div');
+        div.className = 'pill';
+        div.style.margin = '4px 0';
+        div.style.display = 'flex';
+        div.style.justifyContent = 'space-between';
+        div.style.alignItems = 'center';
+        div.innerHTML = `<b>${fan.id}</b> <label class="switch"><input type="checkbox" ${fan.enabled ? 'checked' : ''}><i></i></label>`;
+        
+        const sw = div.querySelector('input');
+        sw.addEventListener('change', () => {
+          fan.enabled = sw.checked;
+          log(`Ventilador ${fan.id} en ${s.id} ${fan.enabled ? 'activado' : 'desactivado'}.`);
+        });
+        
+        fanControlPanel.appendChild(div);
+      }
+    }
+
+    // --------------------------- Controles ---------------------------
+    function addServer(){
+      serverIdCounter++;
+      const roles = ['web','db','cache','worker','gateway','files'];
+      const newId = `srv-${serverIdCounter}`;
+      const srv = new Server(
+        newId,
+        roles[(serverIdCounter-1) % roles.length],
+        `10.0.0.${10 + serverIdCounter}`
+      );
+      srv.services.forEach(sv => { if (Math.random() < 0.6) sv.start() });
+      sim.servers.push(srv);
+      
+      layoutRacks3D(sim.servers);
+      renderTable();
+      log(`Servidor ${newId} instalado.`);
+    }
+
+    function removeServer(id){
+      const index = sim.servers.findIndex(s => s.id === id);
+      if (index === -1) return;
+
+      const removedServer = sim.servers[index];
+      sim.servers.splice(index, 1);
+
+      if (sim.selection && sim.selection.id === id) {
+        selectServer(null); // Clear selection
+      }
+
+      layoutRacks3D(sim.servers);
+      renderTable();
+      log(`Servidor ${id} desinstalado.`);
+    }
+
+    function bindUI(){
+      document.getElementById('btnAddServer').onclick = addServer;
+      srvTableBody.addEventListener('click', e => {
+        if (e.target.matches('button[data-del]')) {
+          const id = e.target.dataset.del;
+          if (confirm(`¿Seguro que quieres desinstalar el servidor ${id}?`)) {
+            removeServer(id);
+          }
+        }
+      });
+      
+      // Tab switching
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const tab = btn.dataset.tab;
+          
+          // Update active tab button
+          document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          
+          // Update active content
+          document.querySelectorAll('.tab-content').forEach(content => {
+            content.classList.remove('active');
+            content.style.display = 'none';
+          });
+          
+          const activeContent = document.getElementById(`${tab}-panel`);
+          activeContent.style.display = 'block';
+          activeContent.classList.add('active');
+        });
+      });
+
+      document.getElementById('btnPause').onclick=()=>{ sim.running=false; document.getElementById('simDot').style.background='var(--warn)'; document.getElementById('simState').textContent='PAUSED' }
+      document.getElementById('btnResume').onclick=()=>{ sim.running=true; document.getElementById('simDot').style.background='var(--ok)'; document.getElementById('simState').textContent='RUNNING' }
+      document.getElementById('btnDegrade').onclick=()=>{
+        for(const s of sim.servers){ s.drivers.net0.setErrorRate(rand(0.05,0.25)); s.drivers.disk0.setErrorRate(rand(0.03,0.15)); }
+        log('Escenario: latencia/errores inyectados en drivers')
+      }
+      document.getElementById('btnCrash').onclick=()=>{ if(sim.servers.length>0) choice(sim.servers).crash() }
+      document.getElementById('btnHeal').onclick=()=>{ sim.servers.forEach(s=>s.heal()) }
+      const speed = document.getElementById('simSpeed')
+      speed.onchange = ()=>{ sim.speed = speed.checked? 2:1; document.getElementById('simSpeedLabel').textContent = sim.speed+'x' }
+      document.getElementById('btnExportLog').onclick=()=>{
+        const blob = new Blob([logView.textContent], {type:'text/plain'})
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a'); a.href=url; a.download='simlog.txt'; a.click(); URL.revokeObjectURL(url)
+      }
+      document.getElementById('btnClearLog').onclick=()=>{ logView.textContent='' }
+      document.getElementById('btnRunScript').onclick=()=>{
+        const s = sim.selection
+        if (!s) return;
+        const code = document.getElementById('pScript').value.trim().split(/\n/).filter(l=>l.trim()).length
+        s.scriptLoad = clamp(code,0,50)
+        s.scriptRunning = true
+        log(`Script en ${s.id}: carga CPU +${s.scriptLoad}%`)
+      }
+      document.getElementById('btnStopScript').onclick=()=>{
+        const s = sim.selection
+        if (!s) return;
+        s.scriptRunning=false; s.scriptLoad=0; log(`Script detenido en ${s.id}`)
+      }
+      
+      // AR Controls
+      const sceneEl = document.querySelector('a-scene');
+      const btnEnterAR = document.getElementById('btnEnterAR');
+      const btnExitAR = document.getElementById('btnExitAR');
+
+      if (navigator.xr) {
+        navigator.xr.isSessionSupported('immersive-ar').then((supported) => {
+          if (supported) {
+            btnEnterAR.style.display = 'inline-block';
+            sceneEl.addEventListener('enter-vr', () => document.body.classList.add('ar-mode-active'));
+            sceneEl.addEventListener('exit-vr', () => document.body.classList.remove('ar-mode-active'));
+          }
+        });
+      }
+
+      btnEnterAR.onclick = () => sceneEl.enterVR(true); // true for AR
+      btnExitAR.onclick = () => sceneEl.exitVR();
+
+      // Server Panel Power Controls
+      document.getElementById('pPower').onchange = e => {
+          const s = sim.selection;
+          if (!s) return;
+          if (e.target.checked) s.powerOn(); else s.powerOff();
+      };
+      document.getElementById('btnSrvReboot').onclick = () => {
+          const s = sim.selection;
+          if (!s) return;
+          s.reboot();
+      };
+    }
+
+    // --------------------------- Persistencia ---------------------------
+    function persistState(){
+      try{
+        const minimal = {
+          t:sim.t, running:sim.running, speed:sim.speed,
+          servers: sim.servers.map(s=>({
+            id:s.id, role:s.role, ip:s.ip, cpu:s.cpu, ram:s.ram, disk:s.disk, net:s.net, temp:s.temp, uptime:s.uptime, state:s.state,
+            powerState: s.powerState, powerTimer: s.powerTimer,
+            fans: s.fans,
+            drivers: Object.fromEntries(Object.entries(s.drivers).map(([k,d])=>[k,{id:d.id,type:d.type,capacity:d.capacity,queue:d.queue,errorRate:d.errorRate,enabled:d.enabled}])),
+            services: s.services.map(x=>({name:x.name, impact:x.impact, running:x.running})),
+            scriptLoad:s.scriptLoad, scriptRunning:s.scriptRunning
+          }))
+        }
+        localStorage.setItem('srvsim', JSON.stringify(minimal))
+      }catch(e){ /* ignore quota */ }
+    }
+
+    function restoreState(){
+      try{
+        const raw = localStorage.getItem('srvsim'); if(!raw) return
+        const m = JSON.parse(raw)
+        sim.t = m.t || 0; sim.running = m.running; sim.speed = m.speed
+        sim.servers = []
+        let maxId = 0;
+        for(const s of m.servers){
+          const srv = new Server(s.id, s.role, s.ip)
+          Object.assign(srv, {cpu:s.cpu, ram:s.ram, disk:s.disk, net:s.net, temp:s.temp, uptime:s.uptime, state:s.state})
+          srv.powerState = s.powerState || 'on';
+          srv.powerTimer = s.powerTimer || 0;
+          // fans
+          if (s.fans) {
+              srv.fans = s.fans;
+              srv.maxFans = s.fans.length;
+          }
+          // drivers
+          // Check if drivers exist in saved state
+          if (s.drivers) {
+              for(const [k,d] of Object.entries(s.drivers)){
+                 if (srv.drivers[k]) { // ensure driver exists on new model
+                    srv.drivers[k] = new Driver(d.id, d.type, d.capacity)
+                    Object.assign(srv.drivers[k], {queue:d.queue, errorRate:d.errorRate, enabled:d.enabled})
+                 }
+              }
+          }
+          // servicios
+          srv.services = s.services.map(x=>{ const sv=new Service(x.name, x.impact); if(x.running) sv.running = true; return sv })
+          srv.scriptLoad = s.scriptLoad; srv.scriptRunning = s.scriptRunning
+          sim.servers.push(srv)
+          const idNum = parseInt(s.id.split('-')[1]);
+          if (idNum > maxId) maxId = idNum;
+        }
+        serverIdCounter = maxId;
+        layoutRacks3D(sim.servers)
+        log('Estado restaurado desde localStorage')
+      }catch(e){ console.warn(e) }
+    }
+
+    // --------------------------- Inicio ---------------------------
+    window.addEventListener('DOMContentLoaded', init)
+  </script>
+</body>
+</html>
