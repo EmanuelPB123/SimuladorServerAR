@@ -310,7 +310,7 @@
               cursor: pointer;
               backdrop-filter: blur(8px);
               transition: all 0.2s ease;
-            ">→</button>
+            ">←</button>
             <button class="control-btn" data-key="KeyS" style="
               background: rgba(18, 24, 38, 0.9);
               border: 1px solid #334155;
@@ -332,7 +332,7 @@
               cursor: pointer;
               backdrop-filter: blur(8px);
               transition: all 0.2s ease;
-            ">←</button>
+            ">→</button>
           </div>
         </div>
       </div>
@@ -734,8 +734,8 @@
             switch (event.code) {
                 case 'KeyW': moveForward = true; break;
                 case 'KeyS': moveBackward = true; break;
-                case 'KeyD': moveLeft = true; break;
-                case 'KeyA': moveRight = true; break;
+                case 'KeyA': moveRight = true; break; // Inverted A/D
+                case 'KeyD': moveLeft = true; break; // Inverted A/D
             }
         });
 
@@ -743,9 +743,55 @@
             switch (event.code) {
                 case 'KeyW': moveForward = false; break;
                 case 'KeyS': moveBackward = false; break;
-                case 'KeyD': moveLeft = false; break;
-                case 'KeyA': moveRight = false; break;
+                case 'KeyA': moveRight = false; break; // Inverted A/D
+                case 'KeyD': moveLeft = false; break; // Inverted A/D
             }
+        });
+
+        // Fix button controls
+        const controlButtons = document.querySelectorAll('.control-btn');
+        controlButtons.forEach(btn => {
+            btn.addEventListener('mousedown', (e) => {
+                const key = e.target.dataset.key;
+                switch(key) {
+                    case 'KeyW': moveForward = true; break;
+                    case 'KeyS': moveBackward = true; break;
+                    case 'KeyA': moveRight = true; break; // Inverted A/D
+                    case 'KeyD': moveLeft = true; break; // Inverted A/D
+                }
+            });
+            
+            btn.addEventListener('mouseup', (e) => {
+                const key = e.target.dataset.key;
+                switch(key) {
+                    case 'KeyW': moveForward = false; break;
+                    case 'KeyS': moveBackward = false; break;
+                    case 'KeyA': moveRight = false; break; // Inverted A/D
+                    case 'KeyD': moveLeft = false; break; // Inverted A/D
+                }
+            });
+            
+            btn.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                const key = e.target.dataset.key;
+                switch(key) {
+                    case 'KeyW': moveForward = true; break;
+                    case 'KeyS': moveBackward = true; break;
+                    case 'KeyA': moveRight = true; break; // Inverted A/D
+                    case 'KeyD': moveLeft = true; break; // Inverted A/D
+                }
+            });
+            
+            btn.addEventListener('touchend', (e) => {
+                e.preventDefault();
+                const key = e.target.dataset.key;
+                switch(key) {
+                    case 'KeyW': moveForward = false; break;
+                    case 'KeyS': moveBackward = false; break;
+                    case 'KeyA': moveRight = false; break; // Inverted A/D
+                    case 'KeyD': moveLeft = false; break; // Inverted A/D
+                }
+            });
         });
 
         // Mobile joystick with nipple.js
@@ -775,18 +821,16 @@
                     size: 80
                 });
 
-                let joystickInput = { x: 0, y: 0 };
                 manager.on('move', (evt, data) => {
                     const angle = data.angle.radian;
-                    const distance = data.distance / 40; // Normalize distance
-                    joystickInput.x = Math.cos(angle) * distance;
-                    joystickInput.y = Math.sin(angle) * distance;
+                    const distance = data.distance / 40;
+                    const x = Math.cos(angle) * distance;
+                    const y = Math.sin(angle) * distance;
                     
-                    // Map joystick input to movement
-                    moveForward = joystickInput.y > 0.1;
-                    moveBackward = joystickInput.y < -0.1;
-                    moveLeft = joystickInput.x < -0.1;
-                    moveRight = joystickInput.x > 0.1;
+                    moveForward = y > 0.1;
+                    moveBackward = y < -0.1;
+                    moveRight = x > 0.1; // Inverted A/D
+                    moveLeft = x < -0.1; // Inverted A/D
                 });
 
                 manager.on('end', () => {
@@ -806,7 +850,7 @@
                 velocity.z -= velocity.z * 10.0 * delta;
 
                 direction.z = Number(moveForward) - Number(moveBackward);
-                direction.x = Number(moveRight) - moveLeft;
+                direction.x = Number(moveRight) - moveLeft; // Inverted A/D
                 direction.normalize();
 
                 if (moveForward || moveBackward) velocity.z -= direction.z * 400.0 * delta;
